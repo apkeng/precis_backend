@@ -1,4 +1,4 @@
-"""The 14 syllabus topics Précis covers, grouped by exam paper.
+"""The 16 syllabus topics Précis covers, grouped by exam paper.
 
 Ids are stable API values shared with the frontend; anything a clipping is
 about that falls outside these topics is not ingested into an event.
@@ -18,8 +18,10 @@ class Topic:
 
 
 TOPICS: list[Topic] = [
-    Topic("natintl", "National & International Events", "Nat. & Intl.", "Prelims",
-          "Major political, economic and cultural happenings."),
+    Topic("natevents", "National Events", "National", "Prelims",
+          "Major political, economic and cultural happenings within India."),
+    Topic("intlevents", "International Events", "International", "Prelims",
+          "Major political, economic and cultural happenings abroad or between countries."),
     Topic("econsoc", "Economic & Social Development", "Econ. & Social Dev.", "Prelims",
           "Sustainable development, poverty, demographics and inclusion initiatives."),
     Topic("ecology", "Environmental Ecology", "Ecology", "Prelims",
@@ -42,8 +44,10 @@ TOPICS: list[Topic] = [
           "Budget analysis, infrastructure, agriculture and employment trends."),
     Topic("scitech", "Science & Tech", "Sci. & Tech", "GS III",
           "Indigenization of tech, IT and space advancements."),
-    Topic("envsec", "Environment & Security", "Env. & Security", "GS III",
-          "Pollution mitigation, internal security challenges and border management."),
+    Topic("env", "Environment", "Environment", "GS III",
+          "Pollution mitigation, conservation and environmental impact of development."),
+    Topic("security", "Security", "Security", "GS III",
+          "Internal security challenges, defence, cyber security and border management."),
     Topic("cases", "Case Studies", "Case Studies", "GS IV",
           "Real-world ethical dilemmas, corporate governance and civil service integrity."),
 ]

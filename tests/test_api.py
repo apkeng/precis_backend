@@ -12,11 +12,11 @@ def test_health(client):
     assert client.get("/health").json() == {"status": "ok"}
 
 
-def test_topics_lists_all_fourteen(client):
+def test_topics_lists_all_sixteen(client):
     body = client.get("/topics").json()
-    assert len(body["topics"]) == 14
+    assert len(body["topics"]) == 16
     assert body["topics"][0] == {
-        "id": "natintl", "name": "National & International Events", "short": "Nat. & Intl.", "group": "Prelims",
+        "id": "natevents", "name": "National Events", "short": "National", "group": "Prelims",
     }
     assert body["formats"] == ["MCQ", "Statement", "Assertion–Reason", "Match"]
 

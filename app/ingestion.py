@@ -5,7 +5,7 @@ Events are how the app is organised - several papers covering the same
 story over several days are one event. A new clipping is compared with the
 nearest existing events from the surrounding days (by vector similarity) and
 Claude picks one of them or starts a new event. Clippings that touch none of
-the 14 topics are kept as `off_syllabus` and never surface in the app.
+the 16 topics are kept as `off_syllabus` and never surface in the app.
 """
 from __future__ import annotations
 

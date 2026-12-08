@@ -2,7 +2,7 @@
 
 The RAG service behind Précis, a news-analysis app for
 civil-services aspirants. It ingests newspaper clippings, groups them into
-**events** tagged with 14 syllabus topics, and serves Claude-written
+**events** tagged with 16 syllabus topics, and serves Claude-written
 analysis, story tracing, "ask the sources" answers and quizzes. Every output
 is grounded **only** in the clippings of the period the reader picked.
 
@@ -161,7 +161,7 @@ a sign-in with quiz access (`402` without).
 
 | Method & path | Purpose |
 |---|---|
-| `GET /topics` | The 14 topics (id, name, short label, exam paper), question formats, difficulties |
+| `GET /topics` | The 16 topics (id, name, short label, exam paper), question formats, difficulties |
 | `GET /stats` | Papers indexed, clippings this month, last ingest time |
 | `POST /clippings` | 🔒 Ingest `{paper, date, page?, title, text}`. Returns `202` with `status: "processing"` |
 | `POST /clippings/pdf` | 🔒 Same, as multipart (`file`, `paper`, `date`, `title`, `page?`) |
