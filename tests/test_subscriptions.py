@@ -1,3 +1,4 @@
+import base64
 from datetime import date, timedelta
 from urllib.parse import parse_qs, urlparse
 
@@ -38,7 +39,7 @@ def test_account_needs_a_sign_in_and_is_created_on_first_call(client, signed_in)
     assert body["status"] == "new"
     assert body["quizAccess"] is False
     assert body["internal"] is False
-    assert body["priceInr"] == 500
+    assert body["priceInr"] == 250
     assert len(body["ref"]) == 6
     # Same account (and reference) on the next call.
     assert client.get("/account", headers=signed_in("asha@gmail.com")).json()["ref"] == body["ref"]
@@ -65,53 +66,46 @@ def test_quizzes_need_a_sign_in_and_an_active_subscription(client, fake_claude, 
     assert client.post("/quizzes", json=QUIZ, headers=reader).status_code == 402
 
 
-def test_confirm_payment_emails_a_upi_qr_with_the_reference(client, signed_in, outbox):
+def test_payment_screen_shows_a_upi_qr_with_the_reference(client, signed_in, outbox):
+    assert client.get("/account/payment").status_code == 401
+    reader = signed_in("asha@gmail.com")
+    resp = client.get("/account/payment", headers=reader)
+    assert resp.status_code == 200, resp.text
+    pay = resp.json()
+    ref = client.get("/account", headers=reader).json()["ref"]
+    assert pay["ref"] == ref
+    assert pay["amountInr"] == 250 and pay["days"] == 30
+    assert pay["upiId"] == "truesight@okaxis" and pay["payeeName"] == "Apokryfon"
+    assert pay["qrPng"].startswith("data:image/png;base64,")
+    assert base64.b64decode(pay["qrPng"].split(",", 1)[1])[1:4] == b"PNG"
+
+    params = parse_qs(urlparse(pay["upiUri"]).query)
+    assert pay["upiUri"].startswith("upi://pay?")
+    assert params["pa"] == ["truesight@okaxis"]
+    assert params["am"] == ["250.00"]
+    assert params["cu"] == ["INR"]
+    assert ref in params["tn"][0]
+    assert outbox == []  # nothing is emailed
+
+
+def test_confirm_payment_records_it_without_emailing(client, signed_in, outbox):
     reader = signed_in("asha@gmail.com")
     resp = client.post("/account/confirm-payment", headers=reader)
     assert resp.status_code == 200, resp.text
     account = resp.json()
     assert account["status"] == "payment_pending"
     assert account["paymentConfirmedAt"]
-
-    [mail] = outbox
-    assert mail["to"] == "asha@gmail.com"
-    assert "₹500" in mail["subject"]
-    assert account["ref"] in mail["html"] and "truesight@okaxis" in mail["html"]
-    assert 'src="cid:upi-qr"' in mail["html"]
-    [qr] = mail["images"]
-    assert qr.content_id == "upi-qr" and qr.content.startswith(b"\x89PNG")
-
-    uri = next(line for line in mail["text"].splitlines() if line.startswith("UPI link: ")).removeprefix("UPI link: ")
-    params = parse_qs(urlparse(uri).query)
-    assert uri.startswith("upi://pay?")
-    assert params["pa"] == ["truesight@okaxis"]
-    assert params["am"] == ["500.00"]
-    assert params["cu"] == ["INR"]
-    assert account["ref"] in params["tn"][0]
-
-    # Pressing again straight away doesn't send a second email.
-    assert client.post("/account/confirm-payment", headers=reader).status_code == 200
-    assert len(outbox) == 1
+    assert outbox == []
 
 
-def test_confirm_payment_refused_without_upi_or_email(client, signed_in, outbox, monkeypatch):
+def test_payment_refused_without_upi(client, signed_in, outbox, monkeypatch):
     reader = signed_in("asha@gmail.com")
     monkeypatch.setattr(settings, "upi_vpa", "")
+    assert client.get("/account/payment", headers=reader).status_code == 503
     resp = client.post("/account/confirm-payment", headers=reader)
     assert resp.status_code == 503
     assert "UPI_VPA" in resp.json()["detail"]
     assert client.get("/account", headers=reader).json()["status"] == "new"  # nothing recorded
-
-    monkeypatch.setattr(settings, "upi_vpa", "truesight@okaxis")
-
-    def down(*a, **k):
-        raise mailer.MailError("The email service refused the message (403): domain not verified")
-
-    monkeypatch.setattr(mailer, "send", down)
-    resp = client.post("/account/confirm-payment", headers=reader)
-    assert resp.status_code == 502
-    assert "domain not verified" in resp.json()["detail"]
-    assert client.get("/account", headers=reader).json()["status"] == "new"
 
 
 def test_admin_sees_counts_and_activates_with_a_login_email(client, signed_in, outbox):

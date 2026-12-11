@@ -1,13 +1,15 @@
 """Paid quiz access, without a payment gateway.
 
-1. A signed-in reader presses "Confirm payment". We email them a UPI QR code
-   for the monthly price, with their account reference in the payment note.
-2. They pay from any UPI app. Nothing here sees the payment.
+1. A signed-in reader opens the payment screen, which shows a UPI QR code for
+   the monthly price with their account reference in the payment note.
+2. They pay from any UPI app (nothing here sees the payment) and press
+   "I've paid", which records the confirmation.
 3. An admin matches the payment (by reference) and, from the admin panel,
    grants access and sends a login email.
 """
 from __future__ import annotations
 
+import base64
 import html
 import io
 from datetime import date, datetime, timedelta, timezone
@@ -17,10 +19,6 @@ import segno
 
 from app import mailer, store
 from app.config import settings
-
-# A second press of "Confirm payment" this soon after the last email doesn't
-# send another one.
-RESEND_AFTER = timedelta(minutes=5)
 
 
 class PaymentsNotConfigured(RuntimeError):
@@ -68,49 +66,26 @@ def _page(body: str) -> str:
     )
 
 
-def payment_email(s: store.Subscriber) -> tuple[str, str, str, list[mailer.InlineImage]]:
+def payment_details(s: store.Subscriber) -> dict:
+    """What the payment screen shows: the amount, the UPI ID, the reader's
+    reference, and a QR code that pays exactly that (the reference is in the
+    payment note, so the admin can match it)."""
     uri = upi_uri(s.ref)
-    price = f"₹{settings.subscription_price_inr}"
-    days = settings.subscription_days
-    subject = f"Your Truesight quiz subscription: pay {price} by UPI"
-    greeting = html.escape(_greeting(s))
-    body = (
-        f"<p>{greeting}</p>"
-        f"<p>Thanks for subscribing to Truesight's news-analysis quizzes. Access costs <b>{price}</b> "
-        f"for {days} days.</p>"
-        "<p><b>To pay:</b> scan this QR code with any UPI app (GPay, PhonePe, Paytm, your bank's app).</p>"
-        '<p><img src="cid:upi-qr" alt="UPI QR code" width="240" height="240"></p>'
-        f"<p>Or pay {price} to UPI ID <b>{html.escape(settings.upi_vpa)}</b> "
-        f"({html.escape(settings.upi_payee_name)}) and add the reference "
-        f"<b>{s.ref}</b> in the note.</p>"
-        "<p><b>What happens next:</b> once we've matched your payment, we'll email you to say your "
-        f"access is on. Then sign in at <a href=\"{settings.app_url}\">{settings.app_url}</a> with "
-        f"{html.escape(s.email)}.</p>"
-    )
-    text = (
-        f"{_greeting(s)}\n\n"
-        f"Thanks for subscribing to Truesight's news-analysis quizzes. Access costs {price} for {days} days.\n\n"
-        f"To pay: scan the QR code in this email with any UPI app, or pay {price} to UPI ID "
-        f"{settings.upi_vpa} ({settings.upi_payee_name}) with the reference {s.ref} in the note.\n\n"
-        f"UPI link: {uri}\n\n"
-        "Once we've matched your payment, we'll email you to say your access is on. Then sign in at "
-        f"{settings.app_url} with {s.email}.\n\nTruesight support"
-    )
-    image = mailer.InlineImage(filename=f"truesight-upi-{s.ref}.png", content=qr_png(uri), content_id="upi-qr")
-    return subject, _page(body), text, [image]
+    return {
+        "upi_uri": uri,
+        "qr_png": "data:image/png;base64," + base64.b64encode(qr_png(uri)).decode("ascii"),
+        "upi_id": settings.upi_vpa,
+        "payee_name": settings.upi_payee_name,
+        "amount_inr": settings.subscription_price_inr,
+        "days": settings.subscription_days,
+        "ref": s.ref,
+    }
 
 
 def confirm_payment(s: store.Subscriber) -> store.Subscriber:
-    """Record the reader's confirmation and email them the QR code - unless
-    one went out moments ago."""
-    now = _now()
-    if s.payment_email_sent_at and now - datetime.fromisoformat(s.payment_email_sent_at) < RESEND_AFTER:
-        return store.update_subscriber(s.uid, payment_confirmed_at=now.isoformat())
-    subject, body, text, images = payment_email(s)  # before any write: may be unconfigured
-    mailer.send(s.email, subject, body, text, images)
-    return store.update_subscriber(
-        s.uid, payment_confirmed_at=now.isoformat(), payment_email_sent_at=now.isoformat()
-    )
+    """Record that the reader says they've paid, for the admin to match."""
+    upi_uri(s.ref)  # refuse while payments aren't set up
+    return store.update_subscriber(s.uid, payment_confirmed_at=_now().isoformat())
 
 
 def login_email(s: store.Subscriber) -> tuple[str, str, str]:

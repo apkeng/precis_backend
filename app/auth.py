@@ -144,7 +144,7 @@ class Reader:
 def require_reader(authorization: str | None = Header(default=None)) -> Reader:
     """FastAPI dependency: anyone signed in with an email address."""
     if not authorization:
-        raise HTTPException(status_code=401, detail="Sign in to use quizzes.")
+        raise HTTPException(status_code=401, detail="Sign in or create an account to continue.")
     try:
         claims = verify_firebase_token(_bearer(authorization))
     except ValueError as exc:

@@ -420,15 +420,23 @@ def get_events(event_ids: list[str]) -> list[Event]:
     return [_event(r) for r in rows]
 
 
-def list_events(date_from: str, date_to: str, topics: list[str] | None = None) -> list[Event]:
+def list_events(
+    date_from: str, date_to: str, topics: list[str] | None = None, query: str | None = None
+) -> list[Event]:
     """Events dated within the range, newest first, optionally limited to
-    events tagged with at least one of `topics`. Events whose clippings all
-    failed or are still processing are left out."""
+    events tagged with at least one of `topics` and to events whose title or
+    summary contains every word of `query` (case-insensitive). Events whose
+    clippings all failed or are still processing are left out."""
+    where, params = "e.date BETWEEN ? AND ?", [date_from, date_to]
+    for word in (query or "").split():
+        like = "%" + word.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%"
+        where += " AND (e.title LIKE ? ESCAPE '!' OR e.dek LIKE ? ESCAPE '!')"
+        params += [like, like]
     with _conn() as c:
         rows = c.execute(
-            _EVENT_SELECT + " WHERE e.date BETWEEN ? AND ? GROUP BY e.id "
+            _EVENT_SELECT + f" WHERE {where} GROUP BY e.id "
             "HAVING clipping_count > 0 ORDER BY e.date DESC, clipping_count DESC",
-            (date_from, date_to),
+            params,
         ).fetchall()
     events = [_event(r) for r in rows]
     if topics is not None:

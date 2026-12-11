@@ -91,6 +91,19 @@ class AdminEditions(CamelModel):
     papers: list[str] = Field(description="Paper names seen so far, for the upload form.")
 
 
+class PaymentOut(CamelModel):
+    """How the reader pays: a UPI QR code (PNG data URL) for upi_uri, which
+    carries the amount and the reader's reference in the note."""
+
+    upi_uri: str
+    qr_png: str
+    upi_id: str
+    payee_name: str
+    amount_inr: int
+    days: int
+    ref: str
+
+
 class AccountOut(CamelModel):
     """The signed-in reader's account. status: new | payment_pending |
     active | expired; internal users always have quiz access."""
@@ -166,7 +179,11 @@ class EventSummary(CamelModel):
 
 
 class EventListResponse(CamelModel):
+    """One page of matching events (all of them without `limit`). `total`
+    and `clipping_count` cover every match, not just this page."""
+
     events: list[EventSummary]
+    total: int
     clipping_count: int
     topic_counts: dict[str, int]
 

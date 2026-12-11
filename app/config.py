@@ -79,10 +79,10 @@ class Settings:
     firebase_project_id: str = os.environ.get("FIREBASE_PROJECT_ID", "newsdigest-9fd33").strip()
     admin_email_domain: str = os.environ.get("ADMIN_EMAIL_DOMAIN", "apokryfon.com").strip().lstrip("@")
 
-    # Paid quiz access (see app/payments.py). Readers confirm a payment, get a
-    # UPI QR code by email, pay, and an admin then activates them. Without
-    # UPI_VPA the payment email can't be built and confirmations are refused.
-    subscription_price_inr: int = _int("SUBSCRIPTION_PRICE_INR", 500)
+    # Paid quiz access (see app/payments.py). Readers scan a UPI QR code shown
+    # in the app, pay, confirm, and an admin then activates them. Without
+    # UPI_VPA there's no QR code and confirmations are refused.
+    subscription_price_inr: int = _int("SUBSCRIPTION_PRICE_INR", 250)
     subscription_days: int = _int("SUBSCRIPTION_DAYS", 30)
     upi_vpa: str = os.environ.get("UPI_VPA", "").strip()
     upi_payee_name: str = os.environ.get("UPI_PAYEE_NAME", "Apokryfon").strip()

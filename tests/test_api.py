@@ -76,9 +76,59 @@ def test_event_list_filters_by_topic_and_date(client, fake_claude):
     assert client.get("/events", params={"from": "bad", "to": "2026-09-30"}).status_code == 422
 
 
-def test_event_detail_has_numbered_sources_and_analysis(client, fake_claude):
+def test_event_list_searches_titles_and_summaries(client, fake_claude):
+    fake_claude.force_new = True
+    ingest(client)
+    ingest(client, date="2026-09-26", title="Court sets limits on Governor's time for Bills")
+
+    def titles(q):
+        return [e["title"] for e in client.get("/events", params={**SEP, "q": q}).json()["events"]]
+
+    assert titles("governor") == ["Court sets limits on Governor's time for Bills"]
+    assert titles("court bills") == ["Court sets limits on Governor's time for Bills"]
+    assert titles("court cyclone") == []
+    assert titles("100%") == []  # LIKE wildcards are literal
+    assert len(titles("")) == 2
+
+
+def test_event_list_pages(client, fake_claude):
+    fake_claude.force_new = True
+    for day in (1, 2, 3):
+        ingest(client, date=f"2026-09-0{day}", title=f"Story number {day} about the monsoon session")
+
+    def page(**params):
+        body = client.get("/events", params={**SEP, **params}).json()
+        return [e["date"][-2:] for e in body["events"]], body["total"], body["clippingCount"]
+
+    assert page() == (["03", "02", "01"], 3, 3)
+    assert page(limit=2) == (["03", "02"], 3, 3)
+    assert page(limit=2, offset=2) == (["01"], 3, 3)
+    assert page(limit=0) == ([], 3, 3)
+
+
+def test_event_list_is_compressed(client, fake_claude):
+    fake_claude.force_new = True
+    for day in range(1, 21):
+        ingest(client, date=f"2026-09-{day:02d}", title=f"Story number {day} about the monsoon session")
+    resp = client.get("/events", params=SEP, headers={"Accept-Encoding": "gzip"})
+    assert resp.headers.get("content-encoding") == "gzip"
+    assert len(resp.json()["events"]) == 20
+
+
+def test_event_detail_and_trace_need_a_sign_in(client, fake_claude, signed_in):
     clipping = ingest(client)
-    resp = client.get(f"/events/{clipping.event_id}")
+    assert client.get("/events", params=SEP).status_code == 200  # headlines stay public
+    assert client.get(f"/events/{clipping.event_id}").status_code == 401
+    assert client.get(f"/events/{clipping.event_id}/trace", params=SEP).status_code == 401
+    # Any signed-in reader may read; no subscription needed.
+    reader = signed_in("asha@gmail.com")
+    assert client.get(f"/events/{clipping.event_id}", headers=reader).status_code == 200
+    assert client.get(f"/events/{clipping.event_id}/trace", params=SEP, headers=reader).status_code == 200
+
+
+def test_event_detail_has_numbered_sources_and_analysis(client, fake_claude, reader):
+    clipping = ingest(client)
+    resp = client.get(f"/events/{clipping.event_id}", headers=reader)
     assert resp.status_code == 200
     body = resp.json()
     assert body["sources"][0]["n"] == 1
@@ -89,23 +139,23 @@ def test_event_detail_has_numbered_sources_and_analysis(client, fake_claude):
 
     # Second read is served from cache.
     calls = len(fake_claude.calls)
-    client.get(f"/events/{clipping.event_id}")
+    client.get(f"/events/{clipping.event_id}", headers=reader)
     assert len(fake_claude.calls) == calls
 
 
-def test_new_clipping_invalidates_cached_analysis(client, fake_claude):
+def test_new_clipping_invalidates_cached_analysis(client, fake_claude, reader):
     clipping = ingest(client)
-    client.get(f"/events/{clipping.event_id}")
+    client.get(f"/events/{clipping.event_id}", headers=reader)
     assert store.get_event(clipping.event_id).caches.get("analysis")
     ingest(client, paper="Metro Times")
     assert not store.get_event(clipping.event_id).caches.get("analysis")
 
 
-def test_unknown_event_is_404(client):
-    assert client.get("/events/nope").status_code == 404
+def test_unknown_event_is_404(client, reader):
+    assert client.get("/events/nope", headers=reader).status_code == 404
 
 
-def test_trace_lists_direct_links_theme_events_and_outside_period(client, fake_claude):
+def test_trace_lists_direct_links_theme_events_and_outside_period(client, fake_claude, reader):
     fake_claude.force_new = True
     fake_claude.unlinked_words = {"Earthquake"}
     story = ingest(client)
@@ -116,7 +166,7 @@ def test_trace_lists_direct_links_theme_events_and_outside_period(client, fake_c
     # Directly linked but before the period.
     ingest(client, date="2026-08-20", title="Cyclone season outlook for Odisha")
 
-    resp = client.get(f"/events/{story.event_id}/trace", params=SEP)
+    resp = client.get(f"/events/{story.event_id}/trace", params=SEP, headers=reader)
     assert resp.status_code == 200, resp.text
     body = resp.json()
 
@@ -235,7 +285,7 @@ def test_event_quiz_is_cached(client, fake_claude, signed_in):
     assert len(fake_claude.calls) == calls
 
 
-def test_ingestion_pregenerates_event_outputs(client, fake_claude, monkeypatch):
+def test_ingestion_pregenerates_event_outputs(client, fake_claude, monkeypatch, reader):
     monkeypatch.setattr(settings, "pregenerate", True)
     clipping = ingest(client)
     caches = store.get_event(clipping.event_id).caches
@@ -244,7 +294,7 @@ def test_ingestion_pregenerates_event_outputs(client, fake_claude, monkeypatch):
 
     # Readers are served from the cache.
     calls = len(fake_claude.calls)
-    assert client.get(f"/events/{clipping.event_id}").status_code == 200
+    assert client.get(f"/events/{clipping.event_id}", headers=reader).status_code == 200
     assert len(fake_claude.calls) == calls
 
     # A new clipping on the event clears and re-writes them.

@@ -158,3 +158,9 @@ def signed_in(monkeypatch):
 
     monkeypatch.setattr(auth, "verify_firebase_token", fake_verify)
     return lambda token: {"Authorization": f"Bearer {token}"}
+
+
+@pytest.fixture
+def reader(signed_in):
+    """Authorization headers for an ordinary signed-in reader."""
+    return signed_in("reader@gmail.com")

@@ -19,6 +19,7 @@ from datetime import date
 
 from fastapi import BackgroundTasks, Depends, FastAPI, File, Form, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
 
 from app import analysis, mailer, ocr, payments, quiz, store
@@ -33,6 +34,7 @@ from app.pdf_processor import EmptyPdfError, is_supported_upload, load_pages
 from app.text_cleanup import clean_extracted_text
 from app.schemas import (
     AccountOut,
+    PaymentOut,
     AdminSubscribers,
     AdminArticles,
     AdminEditions,
@@ -88,6 +90,9 @@ async def _claude_route(fn: Callable[..., _T], *args) -> _T:
     return await anyio.to_thread.run_sync(functools.partial(fn, *args), limiter=_claude_limiter)
 
 
+# Event lists over a long period run to hundreds of KB of JSON, and the
+# backend's uplink is slow: compressed, they shrink several times over.
+app.add_middleware(GZipMiddleware, minimum_size=1000)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_allowed_origins,
@@ -358,9 +363,16 @@ def account(reader: Reader = Depends(require_reader)) -> AccountOut:
     return _account_out(reader, store.upsert_subscriber(reader.uid, reader.email, reader.name))
 
 
+@app.get("/account/payment", response_model=PaymentOut)
+def payment_details(reader: Reader = Depends(require_reader)) -> PaymentOut:
+    """What the reader pays, and the UPI QR code to scan for it."""
+    sub = store.upsert_subscriber(reader.uid, reader.email, reader.name)
+    return PaymentOut(**payments.payment_details(sub))
+
+
 @app.post("/account/confirm-payment", response_model=AccountOut)
 def confirm_payment(reader: Reader = Depends(require_reader)) -> AccountOut:
-    """Email the reader a UPI QR code for the subscription."""
+    """The reader says they've paid: record it for the admin to match."""
     sub = store.upsert_subscriber(reader.uid, reader.email, reader.name)
     return _account_out(reader, payments.confirm_payment(sub))
 
@@ -375,20 +387,29 @@ def list_events(
     topics: str | None = Query(
         default=None, description="Comma-separated topic ids; omit for all, empty for none."
     ),
+    q: str | None = Query(default=None, max_length=200, description="Words that must all appear in the title or summary."),
+    limit: int | None = Query(default=None, ge=0, le=1000, description="Page size; omit for every match."),
+    offset: int = Query(default=0, ge=0),
 ) -> EventListResponse:
     _date_param(date_from, "from")
     _date_param(date_to, "to")
-    in_range = store.list_events(date_from, date_to)
+    in_range = store.list_events(date_from, date_to, query=q)
     wanted = None if topics is None else {t for t in topics.split(",") if t}
     events = in_range if wanted is None else [e for e in in_range if wanted.intersection(e.topics)]
+    page = events[offset:] if limit is None else events[offset : offset + limit]
     return EventListResponse(
-        events=[_summary(e) for e in events],
+        events=[_summary(e) for e in page],
+        total=len(events),
         clipping_count=sum(e.clipping_count for e in events),
         topic_counts={t: sum(t in e.topics for e in in_range) for t in TOPIC_IDS},
     )
 
 
-@app.get("/events/{event_id}", response_model=EventDetail)
+# The event list (headlines) is public; an event's analysis and chronology
+# need a signed-in reader.
+
+
+@app.get("/events/{event_id}", response_model=EventDetail, dependencies=[Depends(require_reader)])
 async def get_event(event_id: str) -> EventDetail:
     return await _claude_route(_event_detail, event_id)
 
@@ -407,7 +428,7 @@ def _event_detail(event_id: str) -> EventDetail:
     )
 
 
-@app.get("/events/{event_id}/trace", response_model=TraceResponse)
+@app.get("/events/{event_id}/trace", response_model=TraceResponse, dependencies=[Depends(require_reader)])
 async def trace(
     event_id: str,
     date_from: str = Query(..., alias="from"),
