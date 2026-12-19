@@ -48,6 +48,9 @@ from app.schemas import (
     EventSummary,
     QuizIn,
     QuizResponse,
+    SavedEventIn,
+    SavedEventOut,
+    SavedEventsResponse,
     StatsResponse,
     SubscriberCounts,
     SubscriberOut,
@@ -375,6 +378,33 @@ def confirm_payment(reader: Reader = Depends(require_reader)) -> AccountOut:
     """The reader says they've paid: record it for the admin to match."""
     sub = store.upsert_subscriber(reader.uid, reader.email, reader.name)
     return _account_out(reader, payments.confirm_payment(sub))
+
+
+# "My clippings": events a reader saved, with their notes. Any account may;
+# each reader only ever reaches their own.
+
+
+def _saved_out(s: store.SavedEvent) -> SavedEventOut:
+    return SavedEventOut(event=_summary(s.event), note=s.note, saved_at=s.saved_at, updated_at=s.updated_at)
+
+
+@app.get("/account/clippings", response_model=SavedEventsResponse)
+def saved_events(reader: Reader = Depends(require_reader)) -> SavedEventsResponse:
+    return SavedEventsResponse(clippings=[_saved_out(s) for s in store.list_saved_events(reader.uid)])
+
+
+@app.put("/account/clippings/{event_id}", response_model=SavedEventOut)
+def save_event(event_id: str, body: SavedEventIn, reader: Reader = Depends(require_reader)) -> SavedEventOut:
+    """Save an event, or change the note on one already saved."""
+    _event_or_404(event_id)
+    return _saved_out(store.save_event(reader.uid, event_id, body.note))
+
+
+@app.delete("/account/clippings/{event_id}", response_model=SavedEventsResponse)
+def unsave_event(event_id: str, reader: Reader = Depends(require_reader)) -> SavedEventsResponse:
+    """Take an event out of the reader's clippings; returns what's left."""
+    store.unsave_event(reader.uid, event_id)
+    return saved_events(reader)
 
 
 # --- Reading -----------------------------------------------------------------

@@ -178,6 +178,23 @@ class EventSummary(CamelModel):
     paper_count: int
 
 
+class SavedEventIn(CamelModel):
+    """Omit `note` to save the event without touching a note already there."""
+
+    note: str | None = Field(default=None, max_length=5000)
+
+
+class SavedEventOut(CamelModel):
+    event: EventSummary
+    note: str
+    saved_at: str
+    updated_at: str
+
+
+class SavedEventsResponse(CamelModel):
+    clippings: list[SavedEventOut]
+
+
 class EventListResponse(CamelModel):
     """One page of matching events (all of them without `limit`). `total`
     and `clipping_count` cover every match, not just this page."""

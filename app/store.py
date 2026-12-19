@@ -92,6 +92,15 @@ CREATE TABLE IF NOT EXISTS subscribers (
     access_until TEXT,
     login_email_sent_at TEXT
 );
+
+CREATE TABLE IF NOT EXISTS saved_events (
+    uid TEXT NOT NULL,
+    event_id TEXT NOT NULL REFERENCES events(id),
+    note TEXT NOT NULL DEFAULT '',
+    saved_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (uid, event_id)
+);
 """
 
 
@@ -155,6 +164,17 @@ class Subscriber:
         if self.access_until:
             return "active" if self.access_until >= today else "expired"
         return "new"
+
+
+@dataclass
+class SavedEvent:
+    """An event a reader cut out for "My clippings", with their note. (Not a
+    `Clipping`, which is a newspaper article the event is built from.)"""
+
+    event: "Event"
+    note: str
+    saved_at: str
+    updated_at: str
 
 
 @dataclass
@@ -544,3 +564,44 @@ def update_subscriber(uid: str, **fields) -> Subscriber:
         sets = ", ".join(f"{k}=?" for k in fields)
         c.execute(f"UPDATE subscribers SET {sets} WHERE uid=?", (*fields.values(), uid))
     return get_subscriber(uid)
+
+
+# --- Readers' saved events ("My clippings") ----------------------------------
+
+
+def list_saved_events(uid: str) -> list[SavedEvent]:
+    """The reader's saved events, most recently saved first. Ones since
+    deleted are left out."""
+    with _conn() as c:
+        saved = c.execute(
+            "SELECT * FROM saved_events WHERE uid=? ORDER BY saved_at DESC, event_id", (uid,)
+        ).fetchall()
+        rows = c.execute(
+            _EVENT_SELECT + " WHERE e.id IN (SELECT event_id FROM saved_events WHERE uid=?) GROUP BY e.id", (uid,)
+        ).fetchall()
+    events = {r["id"]: _event(r) for r in rows}
+    return [
+        SavedEvent(events[s["event_id"]], s["note"], s["saved_at"], s["updated_at"])
+        for s in saved
+        if s["event_id"] in events
+    ]
+
+
+def save_event(uid: str, event_id: str, note: str | None) -> SavedEvent:
+    """Save an event for a reader, or update its note. Saving it again
+    changes nothing but the note, and `None` leaves the note as it is."""
+    event = get_event(event_id)
+    now = _now()
+    with _conn() as c:
+        c.execute(
+            "INSERT INTO saved_events (uid, event_id, note, saved_at, updated_at) VALUES (?,?,?,?,?) "
+            "ON CONFLICT (uid, event_id) DO UPDATE SET note=COALESCE(?, note), updated_at=excluded.updated_at",
+            (uid, event_id, note or "", now, now, note),
+        )
+        row = c.execute("SELECT * FROM saved_events WHERE uid=? AND event_id=?", (uid, event_id)).fetchone()
+    return SavedEvent(event, row["note"], row["saved_at"], row["updated_at"])
+
+
+def unsave_event(uid: str, event_id: str) -> None:
+    with _conn() as c:
+        c.execute("DELETE FROM saved_events WHERE uid=? AND event_id=?", (uid, event_id))

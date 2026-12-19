@@ -178,6 +178,9 @@ a sign-in with quiz access (`402` without).
 | `GET /account` | 👤 The reader's account (created on first call): `status` `new` / `payment_pending` / `active` / `expired`, `quizAccess`, `accessUntil`, `ref` |
 | `GET /account/payment` | 👤 `upiUri`, `qrPng` (PNG data URL), `upiId`, `payeeName`, `amountInr`, `days`, `ref` for the payment screen |
 | `POST /account/confirm-payment` | 👤 The reader says they've paid: records it (no email); returns the account |
+| `GET /account/clippings` | 👤 "My clippings": the events this reader saved, newest first, each with `note`, `savedAt`, `updatedAt` |
+| `PUT /account/clippings/{eventId}` | 👤 Save an event, or set its note (`{"note": "..."}`, up to 5000 characters; leave it out to keep the note) |
+| `DELETE /account/clippings/{eventId}` | 👤 Remove a saved event; returns those left |
 | `GET /events?from&to&topics=a,b&q&limit&offset` | Events in the period, gzip-compressed. Omit `topics` for all, or pass it empty for none; `q` keeps events whose title or summary has every word; `limit`/`offset` page them. `total` and `clippingCount` cover every match; `topicCounts` the whole period (with `q`) |
 | `GET /events/{id}` | 👤 Event with numbered `sources` and `analysis` (`whatHappened`, `whyItMatters` with `[n]` citations, `prelimsFacts`, `gsPaper`, `mainsQuestion`, `timeline`) |
 | `GET /events/{id}/trace?from&to` | 👤 `days` (clippings per day on the story and on related events), `related` (`kind: "direct" \| "theme"` and a reason), `outsideCount` / `outsideRange` (direct links outside the period), `framing` per paper |
